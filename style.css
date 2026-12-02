@@ -1,15 +1,20 @@
-* { margin: 0; padding: 0; box-sizing: border-box; }
+* { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 
 html, body {
   height: 100%;
   overflow: hidden;
+  overscroll-behavior: none;          /* no pull-to-refresh / rubber-banding on phones */
   background: #050506;
   touch-action: none;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-text-size-adjust: 100%;
 }
 body[data-theme="paper"] { background: #f2f2f2; }
 
-#portrait { position: fixed; inset: 0; display: block; cursor: crosshair; }
+/* The canvas always fills the screen; the script draws at the screen's real pixel size. */
+#portrait { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
 
 #welcome {
   position: fixed;
@@ -19,15 +24,21 @@ body[data-theme="paper"] { background: #f2f2f2; }
   align-items: center;
   justify-content: center;
   gap: 14px;
+  padding: max(24px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
+           max(24px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
   text-align: center;
-  font: 15px/1.6 ui-monospace, Menlo, monospace;
+  font: clamp(13px, 3.6vw, 15px)/1.6 ui-monospace, Menlo, monospace;
   color: #e9e9e9;
 }
-#welcome[hidden], #toast[hidden] { display: none; }
-#welcome h1 { font-size: 28px; letter-spacing: 0.08em; }
+#welcome[hidden], #toast[hidden], #toolbar[hidden] { display: none; }
+#welcome h1 { font-size: clamp(20px, 6.5vw, 28px); letter-spacing: 0.08em; }
 #welcome .small { color: #888; font-size: 13px; }
 .button {
   margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;                   /* comfortable tap target */
   padding: 10px 22px;
   border: 1px solid #e9e9e9;
   border-radius: 999px;
@@ -39,13 +50,75 @@ body[data-theme="paper"] { background: #f2f2f2; }
 #toast {
   position: fixed;
   left: 50%;
-  bottom: 24px;
+  bottom: calc(24px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
-  max-width: min(640px, 92vw);
+  width: max-content;
+  max-width: min(640px, calc(100vw - 24px));
   padding: 12px 18px;
   border-radius: 10px;
   background: rgba(20, 20, 20, 0.88);
   color: #eee;
   font: 13px/1.5 ui-monospace, Menlo, monospace;
+  pointer-events: none;               /* taps go through to the portrait (set-up clicks, closing) */
 }
-#toast pre { margin-top: 8px; padding: 8px; background: #000; border-radius: 6px; white-space: pre-wrap; user-select: text; }
+#toast pre {
+  margin-top: 8px; padding: 8px; background: #000; border-radius: 6px;
+  white-space: pre-wrap; word-break: break-word; user-select: text; -webkit-user-select: text;
+  pointer-events: auto;
+}
+
+/* On-screen controls: only for touch screens (no keyboard to press C / T / S / R) */
+#toolbar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 5;
+  display: none;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 999px;
+  background: rgba(20, 20, 20, 0.72);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  font: 12px ui-monospace, Menlo, monospace;
+  transition: opacity 0.4s;
+}
+#toolbar.idle { opacity: 0.35; }       /* dims itself a few seconds after the last touch */
+#toolbar .tb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #e9e9e9;
+  font: inherit;
+  cursor: pointer;
+}
+#toolbar .tb:active { background: #e9e9e9; color: #000; }
+body[data-theme="paper"] #toolbar { background: rgba(255, 255, 255, 0.8); }
+body[data-theme="paper"] #toolbar .tb { color: #111; }
+body[data-theme="paper"] #toolbar .tb:active { background: #111; color: #fff; }
+
+@media (pointer: coarse) {
+  #toolbar:not([hidden]) { display: flex; }
+  #toast { bottom: calc(72px + env(safe-area-inset-bottom)); font-size: 12px; padding: 10px 14px; }
+  #toast pre { font-size: 11px; }
+  .desktop-only { display: none; }
+}
+
+/* Very narrow phones: tighten the toolbar so all five buttons fit */
+@media (max-width: 360px) {
+  #toolbar .tb { min-width: 38px; padding: 0 8px; font-size: 11px; }
+}
+
+/* Phones held sideways: little vertical room */
+@media (max-height: 420px) {
+  #welcome { gap: 8px; }
+  #welcome h1 { font-size: 20px; }
+  #welcome .small { display: none; }
+}

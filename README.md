@@ -88,6 +88,12 @@ In `animated-ascii.js` you can also change:
 | `R` | Replay the reveal |
 | Drop a photo | Load a different photo instantly |
 
+## On a phone or tablet
+
+The page fills the screen in any orientation. With no keyboard, a small toolbar appears at the bottom:
+**Photo** (pick a different photo), **Set up** (tap the left eye, right eye and chin), **Theme**, **Save** and **Replay**.
+Touch and drag to move the spotlight and eyes; tap for a ripple.
+
 ## What's alive
 
 - **Cinematic, borderless scene**: fills the window, fades in from black, starts close on the

@@ -21,6 +21,8 @@
   const CHAR_SIZE = 9.5;               // character height in px: smaller = more detail
   const REVEAL_SECONDS = 3.4;
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const isTouch = matchMedia("(pointer: coarse)").matches;   // phone / tablet
+  const tapWord = isTouch ? "tap" : "click";
 
   const canvas = document.getElementById("portrait");
   const ctx = canvas.getContext("2d");
@@ -72,7 +74,7 @@
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const W = window.innerWidth, H = window.innerHeight;
     canvas.width = W * dpr; canvas.height = H * dpr;
-    canvas.style.width = W + "px"; canvas.style.height = H + "px";
+    // (the canvas is sized by CSS to fill the screen, so no inline width/height here)
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     stage = { x: 0, y: 0, w: W, h: H };
     if (!image) return;
@@ -83,7 +85,9 @@
     // Portrait fills the frame height and runs off the bottom edge, like a film close-up.
     const imgAspect = image.width / image.height;
     const portraitH = W >= H ? stage.h * (imgAspect > 1 ? 1.0 : 1.1) : Math.min(stage.h * 0.9, (stage.w * 0.96) / imgAspect);
-    rows = clamp(Math.round(portraitH / CHAR_SIZE), 40, 130);   // chunky but detailed characters
+    const small = Math.min(W, H) < 600;           // phones: slightly finer characters, softer edges
+    const charSize = small ? 8.5 : CHAR_SIZE;
+    rows = clamp(Math.round(portraitH / charSize), small ? 36 : 40, 130);   // chunky but detailed characters
     cols = Math.round((rows * imgAspect) / CHAR_ASPECT);
     cellH = portraitH / rows; cellW = cellH * CHAR_ASPECT;
     offsetX = stage.x + (stage.w - cols * cellW) / 2;
@@ -217,7 +221,7 @@
 
     // Feather: how many cells each character is from the background (or the photo's edge).
     // Characters near the edge fade out, so the portrait melts into the backdrop.
-    const FEATHER = Math.round(60 / cellH);   // ~60px soft edge, whatever the character size
+    const FEATHER = Math.round((small ? 36 : 60) / cellH);   // ~60px soft edge (36px on phones)
     const dist = new Float32Array(cols * rows).fill(FEATHER);
     const queue = [];
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
@@ -379,7 +383,7 @@
   // ---------- Draw one frame ----------
   function frame(now) {
     requestAnimationFrame(frame);
-    const W = window.innerWidth, H = window.innerHeight;
+    const W = stage.w, H = stage.h;   // the size the canvas was last built for
     const t = (now - startTime) / 1000;
     const motion = calib && !calib.done ? 0 : reduceMotion ? 0.2 : 1;   // hold still during set-up
     const dark = theme === "dark";
@@ -630,7 +634,8 @@
   // Finishing touches over the whole frame: vignette, film grain, fade from black.
   function drawLens(t, dark) {
     const S = stage, cx = S.x + S.w / 2, cy = S.y + S.h / 2;
-    const vig = ctx.createRadialGradient(cx, cy, S.h * 0.45, cx, cy, S.w * 0.66);
+    // Works for wide and tall screens (the old radii were upside-down on phones held upright).
+    const vig = ctx.createRadialGradient(cx, cy, Math.min(S.w, S.h) * 0.45, cx, cy, Math.max(S.w * 0.66, Math.hypot(S.w, S.h) * 0.45));
     vig.addColorStop(0, "rgba(0,0,0,0)");
     vig.addColorStop(1, dark ? "rgba(0,0,0,0.6)" : "rgba(0,0,0,0.25)");
     ctx.fillStyle = vig;
@@ -658,6 +663,7 @@
       if (newSettings) settings = newSettings;
       startTime = performance.now();
       build();
+      showToolbar();
     };
     img.src = src;
   }
@@ -676,7 +682,9 @@
       const base = window.PORTRAIT_SETTINGS || {};
       load(reader.result, { face: base.face || { x: 0.5, y: 0.42, w: 0.18, h: 0.28 }, wind: base.wind });
       if (welcome) welcome.hidden = true;
-      showToast("Photo loaded. Press <b>C</b> and click your eyes and chin to switch on blinking and eye-tracking.");
+      showToast(isTouch
+        ? "Photo loaded. Tap <b>Set up</b>, then tap your eyes and chin to switch on blinking and eye-tracking."
+        : "Photo loaded. Press <b>C</b> and click your eyes and chin to switch on blinking and eye-tracking.");
       setTimeout(() => { if (!calib) showToast(""); }, 8000);
     };
     reader.readAsDataURL(file);
@@ -695,13 +703,13 @@
     if (!image) return;
     calib = { pts: [] };
     startTime = performance.now() - 60000;   // skip the intro so the camera stands still
-    showToast(`Set-up 1/3: click ${CALIB_STEPS[0]}. <i>(Esc to cancel)</i>`);
+    showToast(`Set-up 1/3: ${tapWord} ${CALIB_STEPS[0]}. <i>(${isTouch ? "tap Set up again" : "Esc"} to cancel)</i>`);
   }
   function calibClick(x, y) {
     // The camera is still during set-up, so screen → photo is a simple mapping.
     calib.pts.push([(x - offsetX) / (cols * cellW), (y - offsetY) / (rows * cellH)]);
     const n = calib.pts.length;
-    if (n < 3) { showToast(`Set-up ${n + 1}/3: click ${CALIB_STEPS[n]}.`); return; }
+    if (n < 3) { showToast(`Set-up ${n + 1}/3: ${tapWord} ${CALIB_STEPS[n]}.`); return; }
     const [[lx, ly], [rx, ry], [, chinY]] = calib.pts;
     const dx = Math.abs(rx - lx), eyeY = (ly + ry) / 2, aspect = image.width / image.height;
     const r3 = (v) => Math.round(v * 1000) / 1000;
@@ -716,7 +724,7 @@
     if (navigator.clipboard) navigator.clipboard.writeText(code).catch(() => {});
     showToast(`Done! Blinking and eye-tracking are on. To keep these, paste into the settings in
       <b>my-portrait.js</b> (or portrait.js), replacing the eyes/face lines:<pre>${code}</pre>
-      <i>Press D to check the green shapes. Click anywhere to close.</i>`);
+      <i>${isTouch ? "Tap anywhere to close." : "Press D to check the green shapes. Click anywhere to close."}</i>`);
     calib = { done: true };
   }
 
@@ -729,30 +737,80 @@
   document.addEventListener("pointerleave", () => { mouse.active = false; });
   window.addEventListener("blur", () => { mouse.active = false; });
   window.addEventListener("pointerdown", (e) => {
-    if (e.target.closest && e.target.closest("#welcome, #toast pre")) return;
+    wakeToolbar();
+    if (e.target.closest && e.target.closest("#welcome, #toast pre, #toolbar")) return;
     if (calib && calib.done) { calib = null; showToast(""); return; }
     if (calib) { calibClick(e.clientX, e.clientY); return; }
     setMouse(e.clientX, e.clientY);
     ripples.push({ x: e.clientX, y: e.clientY, t: (performance.now() - startTime) / 1000 });
   });
+  // Touch: the spotlight/ripple effect follows the finger and fades out when it lifts.
+  const release = (e) => { if (e.pointerType !== "mouse") mouse.active = false; };
+  window.addEventListener("pointerup", release);
+  window.addEventListener("pointercancel", release);
+
+  // ---------- Actions (shared by the keyboard and the on-screen toolbar) ----------
+  function toggleTheme() { theme = theme === "dark" ? "paper" : "dark"; localStorage.setItem("ascii-theme", theme); applyTheme(); }
+  function savePNG() {   // save the current frame
+    const dpr = canvas.width / stage.w;
+    const out = document.createElement("canvas");
+    out.width = Math.round(stage.w * dpr); out.height = Math.round(stage.h * dpr);
+    out.getContext("2d").drawImage(canvas, stage.x * dpr, stage.y * dpr, out.width, out.height, 0, 0, out.width, out.height);
+    const a = document.createElement("a");
+    a.download = "animated-ascii-portrait.png"; a.href = out.toDataURL("image/png"); a.click();
+  }
+  function replay() { startTime = performance.now(); }
+  function cancelCalib() { calib = null; showToast(""); }
+
   window.addEventListener("keydown", (e) => {
     const k = e.key.toLowerCase();
-    if (k === "t") { theme = theme === "dark" ? "paper" : "dark"; localStorage.setItem("ascii-theme", theme); applyTheme(); }
-    if (k === "s") {   // save the current frame
-      const dpr = canvas.width / window.innerWidth;
-      const out = document.createElement("canvas");
-      out.width = Math.round(stage.w * dpr); out.height = Math.round(stage.h * dpr);
-      out.getContext("2d").drawImage(canvas, stage.x * dpr, stage.y * dpr, out.width, out.height, 0, 0, out.width, out.height);
-      const a = document.createElement("a");
-      a.download = "animated-ascii-portrait.png"; a.href = out.toDataURL("image/png"); a.click();
-    }
-    if (k === "r") startTime = performance.now();
+    if (k === "t") toggleTheme();
+    if (k === "s") savePNG();
+    if (k === "r") replay();
     if (k === "d") debug = !debug;
     if (k === "c") startCalib();
-    if (k === "escape" && calib) { calib = null; showToast(""); }
+    if (k === "escape" && calib) cancelCalib();
   });
-  let resizeTimer;
-  window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(build, 150); });
+
+  // ---------- On-screen toolbar (shown on touch devices only, see style.css) ----------
+  const toolbar = document.getElementById("toolbar");
+  let toolbarTimer;
+  function wakeToolbar() {   // full brightness while in use, dims after a few seconds
+    if (!toolbar) return;
+    toolbar.classList.remove("idle");
+    clearTimeout(toolbarTimer);
+    toolbarTimer = setTimeout(() => toolbar.classList.add("idle"), 4000);
+  }
+  function showToolbar() { if (toolbar) { toolbar.hidden = false; wakeToolbar(); } }
+  if (toolbar) {
+    toolbar.addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-action]");
+      if (!b) return;
+      const act = b.dataset.action;
+      if (act === "theme") toggleTheme();
+      else if (act === "save") savePNG();
+      else if (act === "replay") replay();
+      else if (act === "setup") { if (calib) cancelCalib(); else startCalib(); }
+    });
+    const picker2 = document.getElementById("picker2");
+    if (picker2) picker2.addEventListener("change", () => { loadFile(picker2.files[0]); picker2.value = ""; });
+  }
+  if (picker) picker.addEventListener("click", () => { picker.value = ""; });   // allow re-picking the same photo
+
+  // Rebuild when the window size or orientation changes. On phones the address bar sliding
+  // in and out changes the height by a few dozen pixels: ignore that, it isn't a real resize.
+  let resizeTimer, lastW = window.innerWidth, lastH = window.innerHeight;
+  const onResize = () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      const w = window.innerWidth, h = window.innerHeight;
+      if (isTouch && w === lastW && Math.abs(h - lastH) < 160) return;
+      lastW = w; lastH = h;
+      build();
+    }, 150);
+  };
+  window.addEventListener("resize", onResize);
+  window.addEventListener("orientationchange", onResize);
 
   build();   // size the canvas right away, even before a photo is chosen
   if (window.PORTRAIT_SRC) load(window.PORTRAIT_SRC);
